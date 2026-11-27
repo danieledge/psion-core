@@ -19,7 +19,13 @@ def uid_checksum(u1, u2, u3):
 
 def des8(text):                        # externalised narrow descriptor
     t = text.encode("latin-1")
-    return bytes([((len(t) << 1) | 1) << 1]) + t
+    n = (len(t) << 1) | 1                # ESTOR's TCardinality of 2 x length + 1
+    if n < 0x80:
+        head = bytes([n << 1])
+    else:                                # (64 characters or more: two bytes)
+        assert n < 0x4000
+        head = struct.pack("<H", (n << 2) | 1)
+    return head + t
 
 def bitmap_stream(img, bpp=2):
     """CFbsBitmap::ExternalizeL, uncompressed, EGray4 (2 bpp) or EGray2."""
