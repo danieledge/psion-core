@@ -70,6 +70,10 @@ Rules:
   (`s->keyfile[sizeof - 1] = 0`).
 - `ZeroTerminate()` needs `Length() < MaxLength()`; `TBuf8<KMaxFileName + 1>`
   for a file name, not `TBuf8<KMaxFileName>`.
+  A message clipped to fill its descriptor has no such room: psiglue's
+  helpers panicked `USER 23` that way (30 November 2026, no Internet
+  service set up). Over a `char[N]` with a `TPtr8` of `N - 1`, write the nul
+  at `Ptr()[Length()]` (`EndText`).
 - Index operators do not range-check in release builds; `Mid`/`Left` do
   (`USER 10`/`USER 22`). Compute lengths first.
 - `HBufC::ReAllocL` returns a *new* pointer; keep it. *(SDK: e32/eudesc.)*

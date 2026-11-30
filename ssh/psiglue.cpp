@@ -349,6 +349,16 @@ static const char* ErrWords(TInt aErr)
 		}
 	}
 
+// The terminating nul of a message built in a char buffer through a TPtr8
+// whose maximum is one less than the buffer, so the byte after the text is
+// always the buffer's. TDes8::ZeroTerminate wants that room inside the
+// maximum: on a message clipped to fill the descriptor it panicked, USER 23
+// (30 November 2026: PsiCast on a 5mx with no Internet account).
+static void EndText(TDes8& aP)
+	{
+	((TUint8*)aP.Ptr())[aP.Length()] = 0;
+	}
+
 // Bounded descriptor text for the message helpers below: copy, append and
 // append-a-number that clip at the descriptor's room rather than panic
 // (a TDes8 overflow is USER 23, which takes the engine down).
@@ -368,7 +378,7 @@ static void PutErr(TDes8& aP, const char* aBefore, TInt aErr)
 	q.Copy(TPtrC8((const TUint8*)aBefore));
 	q.AppendNum(aErr);
 	q.Append(')');
-	q.ZeroTerminate();
+	EndText(q);
 	PutText(aP, num, ETrue);
 	}
 
@@ -385,7 +395,7 @@ static void SetMsgErr(char* aOut, int aMax, const char* aText, TInt aErr)
 		PutText(p, w, ETrue);
 		}
 	PutErr(p, " (error ", aErr);
-	p.ZeroTerminate();
+	EndText(p);
 	}
 
 static TInt64 NowMicro();
@@ -556,7 +566,7 @@ static void LinkLogNum(const char* aText, TInt aNum)
 	PutText(p, aText, EFalse);
 	if (p.MaxLength() - p.Length() >= 11)
 		p.AppendNum(aNum);
-	p.ZeroTerminate();
+	EndText(p);
 	LinkLog(m);
 	}
 
@@ -806,7 +816,7 @@ static void NifLogLastError(const char* aWhat)
 			NifAppendClip(d, w);
 			}
 		}
-	d.ZeroTerminate();
+	EndText(d);
 	LinkLog(m);
 	}
 
@@ -976,11 +986,27 @@ static const char* ErrName(TInt aErr)
 		}
 	}
 
+// (30 November 2026) No default Internet service is set up on this Psion
+// (NetDial -3006): not a fault of the server or the line. The message says
+// what to set up, by itself, and pg_net_no_service lets a program that
+// retries stop instead.
+const TInt KPgNoDefaultService = -3006;
+static int gNoService = 0;
+extern "C" int pg_net_no_service() { return gNoService; }
+
 static void SetMsgNet(char* aOut, int aMax, const char* aText, TInt aErr)
 	{
+	if (aErr == KPgNoDefaultService)
+		gNoService = 1;
 	if (!aOut || aMax < 16)
 		return;
 	TPtr8 p((TUint8*)aOut, 0, aMax - 1);
+	if (aErr == KPgNoDefaultService)
+		{
+		PutText(p, "No default Internet service. Set one up in the Control panel", EFalse);
+		EndText(p);
+		return;
+		}
 	PutText(p, aText, EFalse);
 	const char* name = ErrName(aErr);
 	if (name)
@@ -991,7 +1017,7 @@ static void SetMsgNet(char* aOut, int aMax, const char* aText, TInt aErr)
 		}
 	else
 		PutErr(p, " (error ", aErr);
-	p.ZeroTerminate();
+	EndText(p);
 	}
 
 // Closes the TCP connection but keeps the socket server session, and with it
@@ -1288,7 +1314,7 @@ static int WaitLink(TRequestStatus& aStat, TInt aTimeoutUs, const char* aWhat, T
 				char m[100];
 				TPtr8 p((TUint8*)m, 0, sizeof(m) - 1);
 				p.Format(_L8("  Psion Internet: %s...\r\n"), stageName);
-				p.ZeroTerminate();
+				EndText(p);
 				Say(m);                      // (the status line, and the terminal or update window)
 				}
 			}
@@ -1301,7 +1327,7 @@ static int WaitLink(TRequestStatus& aStat, TInt aTimeoutUs, const char* aWhat, T
 				p.Format(_L8("  Still %s (%d s, %s)...\r\n"), aWhat, waited / 1000000, stageName);
 			else
 				p.Format(_L8("  Still %s (%d s)...\r\n"), aWhat, waited / 1000000);
-			p.ZeroTerminate();
+			EndText(p);
 			Say(m);
 			}
 		}
@@ -1532,7 +1558,7 @@ static int NetConnect(char* aResult, int aMax)
 				if (h.Length() > 60) h.Set(h.Left(60));
 				p.Format(_L8("Timed out looking up %S: the Psion's Internet connection did not come up in %d s"),
 					&h, (gLastStage < EStartingSelection || gLastStage > EFinishedLogIn ? lookLimit : KLookupTimeoutUs) / 1000000);
-				p.ZeroTerminate();
+				EndText(p);
 				if (gNoAt && !gSawDial)
 					SetMsg(aResult, aMax, "Could not connect - no answer from the modem");   // (the log has the detail)
 				else
@@ -1556,7 +1582,7 @@ static int NetConnect(char* aResult, int aMax)
 			TPtrC8 h((const TUint8*)gShared->host);
 			if (h.Length() > 60) h.Set(h.Left(60));
 			p.Format(_L8("Could not connect: looking up %S failed"), &h);
-			p.ZeroTerminate();
+			EndText(p);
 			SetMsgNet(aResult, aMax, m, gLookupStat.Int());
 			NetFail();
 			return -1;
@@ -3172,6 +3198,7 @@ extern "C" int pg_dial(char* aResult, int aResultMax)
 	SwitchOnCheck();                     // (before gNetClosed is reset below)
 	gNetClosed = 0;                      // a fresh connection (update does two)
 	gNetClosedWhy = 0;
+	gNoService = 0;
 	gKeptAwake = 0;
 	ModemOnline(0);
 	gLinkDoubt = 0;
